@@ -15,6 +15,8 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/SSAOShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
 
     <style>
         :root {
@@ -181,8 +183,15 @@
             });
             scene.add(transformControls);
 
-            // 6. Постобработка (UE4 Bloom)
+            // 6. Постобработка (UE4 Bloom + SSAO)
             const renderPass = new THREE.RenderPass(scene, camera);
+            
+            // SSAO Pass - placed after RenderPass but before Bloom
+            const ssaoPass = new THREE.SSAOPass(scene, camera, viewport.clientWidth, viewport.clientHeight);
+            ssaoPass.kernelRadius = 0.2;   // Radius
+            ssaoPass.intensity = 1.0;      // Intensity
+            ssaoPass.bias = 0.03;          // Bias
+            
             const bloomPass = new THREE.UnrealBloomPass(
                 new THREE.Vector2(viewport.clientWidth, viewport.clientHeight), 
                 0.8,  // Сила Bloom
@@ -192,6 +201,7 @@
             
             composer = new THREE.EffectComposer(renderer);
             composer.addPass(renderPass);
+            composer.addPass(ssaoPass);
             composer.addPass(bloomPass);
 
             // 7. Освещение
@@ -430,10 +440,17 @@
             light.position.set((Math.random()-0.5)*15, 6, (Math.random()-0.5)*15);
             light.name = `PointLight_${actors.length}`;
             
+            // Configure shadow map for PointLight
+            light.shadow.mapSize.width = 1024;
+            light.shadow.mapSize.height = 1024;
+            light.shadow.bias = -0.0001;
+            
             const geo = new THREE.SphereGeometry(0.4, 8, 8);
             const mat = new THREE.MeshBasicMaterial({color: 0x00ffaa, wireframe: true});
             const helperMesh = new THREE.Mesh(geo, mat);
             helperMesh.name = "LightHelperVisual"; 
+            helperMesh.castShadow = false;
+            helperMesh.receiveShadow = false;
             light.add(helperMesh);
 
             scene.add(light);
