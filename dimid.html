@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebUnreal Engine v2.0 - PhotoReal & Reflected</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #1c1c1e;
+            --panel-color: #2c2c2e;
+            --accent-color: #007acc;
+            --text-color: #e5e5ea;
+        }
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color); color: var(--text-color);
+            user-select: none;
+        }
+        #editor-container { display: flex; width: 100vw; height: 100vh; }
+        #viewport { flex: 1; position: relative; height: 100%; }
+        canvas { width: 100%; height: 100%; display: block; }
+        
+        .panel {
+            width: 300px; background: var(--panel-color);
+            border-left: 1px solid #3a3a3c; border-right: 1px solid #3a3a3c;
+            display: flex; flex-direction: column; z-index: 10;
+        }
+        .panel-header {
+            background: #111; padding: 10px; font-weight: bold;
+            font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+            border-bottom: 1px solid #3a3a3c;
+        }
+        .panel-content { flex: 1; overflow-y: auto; padding: 15px; }
+        
+        .tree-item {
+            padding: 6px 10px; margin: 4px 0; background: #3a3a3c;
+            border-radius: 4px; cursor: pointer; transition: 0.2s;
+            font-size: 13px; display: flex; justify-content: space-between;
+        }
+        .tree-item:hover { background: var(--accent-color); }
+        .tree-item.selected { background: var(--accent-color); font-weight: bold; }
+        
+        .property-group { margin-bottom: 15px; border-bottom: 1px solid #3a3a3c; padding-bottom: 10px; }
+        .property-group h4 { margin: 5px 0 10px 0; font-size: 13px; color: #fff; }
+        .property-group label { display: block; font-size: 11px; color: #aeaeb2; margin-bottom: 5px; }
+        .property-row { display: flex; gap: 5px; margin-bottom: 8px; align-items: center; }
+        .property-row span { font-size: 12px; width: 20px; }
+        input, select {
+            flex: 1; background: #1c1c1e; border: 1px solid #3a3a3c;
+            color: #fff; padding: 5px; border-radius: 4px; font-size: 12px;
+        }
+        input[type="range"] { padding: 0; }
+        
+        #toolbar {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            background: rgba(44, 44, 46, 0.9); padding: 8px 15px;
+            border-radius: 8px; display: flex; gap: 10px; z-index: 100;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); backdrop-filter: blur(5px);
+        }
+        .btn {
+            background: #3a3a3c; border: none; color: white; padding: 6px 12px;
+            border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600;
+        }
+        .btn:hover { background: var(--accent-color); }
+        .btn.active { background: var(--accent-color); }
+
+        #stats { position: absolute; bottom: 10px; left: 10px; background: rgba(0,0,0,0.7); padding: 5px 10px; font-size: 12px; border-radius: 4px; pointer-events: none;}
+        #drop-zone {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,122,204,0.2); display: none; align-items: center;
+            justify-content: center; border: 3px dashed var(--accent-color); box-sizing: border-box;
+            z-index: 1000; font-size: 24px; font-weight: bold; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="editor-container">
+        <div class="panel" id="left-panel">
+            <div class="panel-header">World Outliner</div>
+            <div class="panel-content" id="hierarchy"></div>
+            <div class="panel-header">Place Actors</div>
+            <div class="panel-content" style="flex: 0 0 auto;">
+                <button class="btn" style="width:100%; margin-bottom:5px;" onclick="spawnPrimitive('cube')">+ Cube (Physics)</button>
+                <button class="btn" style="width:100%; margin-bottom:5px;" onclick="spawnPrimitive('sphere')">+ Sphere (Physics)</button>
+                <button class="btn" style="width:100%; margin-bottom:5px;" onclick="spawnLight()">+ Point Light</button>
+            </div>
+        </div>
+
+        <div id="viewport">
+            <div id="toolbar">
+                <button class="btn active" id="btn-select" onclick="setGizmoMode('translate')">Move (W)</button>
+                <button class="btn" id="btn-rotate" onclick="setGizmoMode('rotate')">Rotate (E)</button>
+                <button class="btn" id="btn-scale" onclick="setGizmoMode('scale')">Scale (R)</button>
+                <div style="width:1px; background:#555; margin:0 5px;"></div>
+                <button class="btn" style="background:#a32a2a" onclick="toggleSimulation()" id="btn-play">Play Simulation</button>
+            </div>
+            <div id="drop-zone">Drop glTF / OBJ Model Here</div>
+            <div id="stats">FPS: -- | Objects: 0</div>
+        </div>
+
+        <div class="panel" id="right-panel">
+            <div class="panel-header">Details / Inspector</div>
+            <div class="panel-content" id="inspector">
+                <p style="color:#8e8e93; font-size:12px; text-align:center;">Select an actor to view properties</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ ДВИЖКА ---
+        let scene, camera, renderer, composer;
+        let orbitControls, transformControls;
+        let clock, statsElement;
+        let lastTimestamp = performance.now();
+        let frameCounter = 0;
+        
+        let actors = []; 
+        let selectedActor = null;
+        let isSimulating = false;
+        
+        // Переменные окружения и отражений
+        let generatedEnvMap;
+        let reflectionProbe; // Общая камера для генерации кубических карт окружения
+        
+        const viewport = document.getElementById('viewport');
+
+        // --- ИНИЦИАЛИЗАЦИЯ ДВИЖКА ---
+        function init() {
+            clock = new THREE.Clock();
+            statsElement = document.getElementById('stats');
+
+            // 1. Сцена и Рендерер (WebGL2 с поддержкой PBR)
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a0c);
+            scene.fog = new THREE.FogExp2(0x0a0a0c, 0.015);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+            renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping; 
+            renderer.toneMappingExposure = 1.2;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            viewport.appendChild(renderer.domElement);
+
+            // 2. Генерация процедурного Skybox / Environment Map
+            generateProceduralEnvMap();
+
+            // 3. Создание общего динамического Reflection Probe (Камера переключается между текстурами объектов)
+            setupReflectionProbe();
+
+            // 4. Камера редактора
+            camera = new THREE.PerspectiveCamera(60, viewport.clientWidth / viewport.clientHeight, 0.1, 1000);
+            camera.position.set(15, 10, 15);
+
+            // 5. Управление (Камера + Unreal Gizmo)
+            orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+            orbitControls.enableDamping = true;
+            orbitControls.dampingFactor = 0.05;
+
+            transformControls = new THREE.TransformControls(camera, renderer.domElement);
+            transformControls.size = 0.75;
+            transformControls.addEventListener('change', () => renderer.render(scene, camera));
+            transformControls.addEventListener('dragging-changed', (event) => {
+                orbitControls.enabled = !event.value;
+            });
+            scene.add(transformControls);
+
+            // 6. Постобработка (UE4 Bloom)
+            const renderPass = new THREE.RenderPass(scene, camera);
+            const bloomPass = new THREE.UnrealBloomPass(
+                new THREE.Vector2(viewport.clientWidth, viewport.clientHeight), 
+                0.8,  // Сила Bloom
+                0.3,  // Радиус
+                0.85  // Порог (Threshold)
+            );
+            
+            composer = new THREE.EffectComposer(renderer);
+            composer.addPass(renderPass);
+            composer.addPass(bloomPass);
+
+            // 7. Освещение
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.4);
+            scene.add(hemiLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfff3e0, 1.5);
+            sunLight.position.set(30, 40, 20);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048; 
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 0.5;
+            sunLight.shadow.camera.far = 150;
+            const d = 40;
+            sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            // 8. Демо-уровень
+            createLandscape();
+
+            // 9. Подписка на события
+            window.addEventListener('resize', onWindowResize);
+            setupPicking();
+            setupDragAndDrop();
+            setupHotkeys();
+
+            // Старт главного цикла
+            animate(performance.now());
+        }
+
+        // --- ГЕНЕРАЦИЯ ПРОЦЕДУРНОГО SKYBOX & ENV MAP ---
+        function generateProceduralEnvMap() {
+            const size = 128;
+            const cubeRenderTarget = new THREE.WebGLCubeRenderTarget(size, {
+                generateMipmaps: true,
+                minFilter: THREE.LinearMipmapLinearFilter
+            });
+            
+            const sceneEnv = new THREE.Scene();
+            const camEnv = new THREE.CubeCamera(0.1, 10, cubeRenderTarget);
+            
+            const geo = new THREE.SphereGeometry(5, 32, 15);
+            const mat = new THREE.ShaderMaterial({
+                side: THREE.BackSide,
+                vertexShader: `
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                        vWorldPosition = worldPosition.xyz;
+                        gl_Position = projectionMatrix * viewMatrix * worldPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vWorldPosition;
+                    void main() {
+                        vec3 point = normalize(vWorldPosition);
+                        float h = point.y * 0.5 + 0.5;
+                        vec3 sky = vec3(0.1, 0.4, 0.8);
+                        vec3 horizon = vec3(0.7, 0.8, 0.9);
+                        gl_FragColor = vec4(mix(horizon, sky, h), 1.0);
+                    }
+                `
+            });
+            sceneEnv.add(new THREE.Mesh(geo, mat));
+            
+            const sunGeo = new THREE.SphereGeometry(0.5, 16, 16);
+            const sunMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+            sunMesh.position.set(4, 5, 2);
+            sceneEnv.add(sunMesh);
+
+            camEnv.update(renderer, sceneEnv);
+            
+            generatedEnvMap = cubeRenderTarget.texture;
+            scene.background = generatedEnvMap;
+            scene.environment = generatedEnvMap; 
+        }
+
+        // --- НАСТРОЙКА КУБИЧЕСКОЙ КАМЕРЫ ДЛЯ ОТРАЖЕНИЙ ---
+        function setupReflectionProbe() {
+            // ИСПРАВЛЕНИЕ: Three.js r128 требует обязательного наличия WebGLCubeRenderTarget в конструкторе CubeCamera.
+            const dummyTarget = createPersonalRenderTarget(16);
+            reflectionProbe = new THREE.CubeCamera(0.1, 100, dummyTarget);
+            scene.add(reflectionProbe);
+        }
+
+        // Вспомогательная функция для создания персонального рендер-таргета для меша
+        function createPersonalRenderTarget(size = 256) {
+            return new THREE.WebGLCubeRenderTarget(size, {
+                generateMipmaps: true,
+                minFilter: THREE.LinearMipmapLinearFilter,
+                format: THREE.RGBAFormat 
+            });
+        }
+
+        // --- СОЗДАНИЕ ДЕМО-УРОВНЯ ---
+        function createLandscape() {
+            const size = 100;
+            const segments = 64;
+            const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
+            geometry.rotateX(-Math.PI / 2);
+
+            const pos = geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const height = Math.sin(x * 0.1) * Math.cos(z * 0.1) * 1.5 + Math.sin(x * 0.03) * 3;
+                pos.setY(i, height);
+            }
+            geometry.computeVertexNormals();
+
+            const landscapeMat = new THREE.MeshStandardMaterial({
+                color: 0x1f2937,
+                roughness: 0.7,
+                metalness: 0.1,
+                flatShading: true
+            });
+
+            const landscape = new THREE.Mesh(geometry, landscapeMat);
+            landscape.receiveShadow = true;
+            landscape.name = "Landscape_Terrain";
+            scene.add(landscape);
+            registerActor(landscape, { isStatic: true });
+
+            // Демо-колонны (Каждая имеет свою собственную динамическую карту отражений!)
+            // ИСПРАВЛЕНИЕ: Разрешение увеличено до 256 для повышенной четкости
+            for(let i = 0; i < 4; i++) {
+                const colGeo = new THREE.CylinderGeometry(0.5, 0.7, 8, 8);
+                const personalTarget = createPersonalRenderTarget(256); 
+                
+                const colMat = new THREE.MeshStandardMaterial({ 
+                    color: 0xd1d5db, 
+                    roughness: 0.3, 
+                    metalness: 0.8,
+                    envMap: personalTarget.texture,
+                    envMapIntensity: 1.0
+                });
+                const column = new THREE.Mesh(colGeo, colMat);
+                column.position.set(-12 + i*8, 3.5, -8);
+                column.castShadow = true;
+                column.receiveShadow = true;
+                column.name = `Column_PBR_0${i+1}`;
+                
+                // Сохраняем таргет в метаданные меша
+                column.userData.myRenderTarget = personalTarget;
+                
+                scene.add(column);
+                registerActor(column, { isStatic: true });
+            }
+
+            // Изначально спавним один идеальный металлический хромированный шар для демонстрации отражений
+            // ИСПРАВЛЕНИЕ: Увеличиваем разрешение отражения хромированного шара до ультра-высокого 512
+            const sphereGeo = new THREE.SphereGeometry(2, 32, 32);
+            const chromeTarget = createPersonalRenderTarget(512); 
+            
+            const chromeMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                metalness: 1.0,
+                roughness: 0.0, 
+                envMap: chromeTarget.texture, 
+                envMapIntensity: 1.5
+            });
+            const chromeSphere = new THREE.Mesh(sphereGeo, chromeMat);
+            chromeSphere.position.set(0, 5, 0);
+            chromeSphere.castShadow = true;
+            chromeSphere.receiveShadow = true;
+            chromeSphere.name = "Reflective_Chrome_Sphere";
+            
+            // Сохраняем таргет
+            chromeSphere.userData.myRenderTarget = chromeTarget;
+            
+            scene.add(chromeSphere);
+            registerActor(chromeSphere, { isStatic: false, mass: 1.0 });
+        }
+
+        // --- ЛЕГКОВЕСНЫЙ ФИЗИЧЕСКИЙ ДВИЖОК ---
+        function registerActor(mesh, physicsOptions = {}) {
+            const actor = {
+                id: mesh.uuid,
+                mesh: mesh,
+                name: mesh.name || "Actor",
+                isStatic: physicsOptions.isStatic || false,
+                velocity: new THREE.Vector3(0, 0, 0),
+                mass: physicsOptions.mass || 1.0,
+                radius: mesh.geometry && mesh.geometry.boundingSphere ? mesh.geometry.boundingSphere.radius : 1,
+            };
+            actors.push(actor);
+            updateHierarchyUI();
+            return actor;
+        }
+
+        function spawnPrimitive(type) {
+            let geo, mat, name;
+            
+            const isMetal = Math.random() > 0.4;
+            // ИСПРАВЛЕНИЕ: Создаем персональный буфер повышенного разрешения (256) для новых кубов/сфер
+            const personalTarget = createPersonalRenderTarget(256); 
+            
+            mat = new THREE.MeshStandardMaterial({
+                color: Math.random() * 0xffffff,
+                metalness: isMetal ? 1.0 : 0.0,
+                roughness: isMetal ? Math.random() * 0.15 : Math.random() * 0.6 + 0.2,
+                envMap: personalTarget.texture, 
+                envMapIntensity: 1.2
+            });
+
+            if (type === 'cube') {
+                geo = new THREE.BoxGeometry(2, 2, 2);
+                name = "Cube_StaticMesh";
+            } else {
+                geo = new THREE.SphereGeometry(1.2, 32, 32);
+                name = "Sphere_StaticMesh";
+            }
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set((Math.random()-0.5)*12, 12, (Math.random()-0.5)*12);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.name = `${name}_${actors.length}`;
+            
+            // Записываем персональный таргет в userData
+            mesh.userData.myRenderTarget = personalTarget;
+            
+            scene.add(mesh);
+
+            const actor = registerActor(mesh, { isStatic: false, mass: 1.0 });
+            selectActor(actor);
+        }
+
+        // Спавн источника света
+        function spawnLight() {
+            const light = new THREE.PointLight(0x00ffaa, 3, 25);
+            light.castShadow = true;
+            light.position.set((Math.random()-0.5)*15, 6, (Math.random()-0.5)*15);
+            light.name = `PointLight_${actors.length}`;
+            
+            const geo = new THREE.SphereGeometry(0.4, 8, 8);
+            const mat = new THREE.MeshBasicMaterial({color: 0x00ffaa, wireframe: true});
+            const helperMesh = new THREE.Mesh(geo, mat);
+            helperMesh.name = "LightHelperVisual"; 
+            light.add(helperMesh);
+
+            scene.add(light);
+            const actor = registerActor(light, { isStatic: true });
+            selectActor(actor);
+        }
+
+        function updatePhysics(dt) {
+            if (!isSimulating) return;
+
+            if (dt > 0.1) dt = 0.016; 
+
+            const gravity = -9.81;
+            const terrain = actors.find(a => a.name === "Landscape_Terrain");
+
+            actors.forEach(actor => {
+                if (actor.isStatic) return;
+
+                actor.velocity.y += gravity * dt;
+                actor.mesh.position.addScaledVector(actor.velocity, dt);
+
+                let terrainHeight = 0;
+                if (terrain) {
+                    terrainHeight = Math.sin(actor.mesh.position.x * 0.1) * Math.cos(actor.mesh.position.z * 0.1) * 1.5 + Math.sin(actor.mesh.position.x * 0.03) * 3;
+                }
+
+                const boundOffset = actor.radius || 1.0;
+                if (actor.mesh.position.y - boundOffset < terrainHeight) {
+                    actor.mesh.position.y = terrainHeight + boundOffset;
+                    actor.velocity.y *= -0.45; 
+                    actor.velocity.x *= 0.85;  
+                    actor.velocity.z *= 0.85;
+                }
+            });
+        }
+
+        // --- ИНТЕРФЕЙС РЕДАКТОРА ---
+        function updateHierarchyUI() {
+            const container = document.getElementById('hierarchy');
+            container.innerHTML = '';
+            actors.forEach(actor => {
+                const item = document.createElement('div');
+                item.className = `tree-item ${selectedActor && selectedActor.id === actor.id ? 'selected' : ''}`;
+                item.innerHTML = `<span>📄 ${actor.name}</span><span style='font-size:10px; color:#aaa;'>${actor.isStatic ? 'Static' : 'Movable'}</span>`;
+                item.onclick = (e) => { e.stopPropagation(); selectActor(actor); };
+                container.appendChild(item);
+            });
+            document.getElementById('stats').innerHTML = `FPS: ${Math.round(1/clock.getDelta()) || 60} | Actors: ${actors.length}`;
+        }
+
+        function selectActor(actor) {
+            selectedActor = actor;
+            if (actor) {
+                transformControls.attach(actor.mesh);
+                buildInspectorUI(actor);
+            } else {
+                transformControls.detach();
+                document.getElementById('inspector').innerHTML = `<p style="color:#8e8e93; font-size:12px; text-align:center;">Select an actor to view properties</p>`;
+            }
+            updateHierarchyUI();
+        }
+
+        function buildInspectorUI(actor) {
+            const container = document.getElementById('inspector');
+            const mesh = actor.mesh;
+            
+            let html = `
+                <div class="property-group">
+                    <h4>Transform</h4>
+                    <label>Position</label>
+                    <div class="property-row">
+                        <span>X</span><input type="number" step="0.1" value="${mesh.position.x.toFixed(2)}" oninput="updateSelectedTransform('pos', 'x', this.value)">
+                        <span>Y</span><input type="number" step="0.1" value="${mesh.position.y.toFixed(2)}" oninput="updateSelectedTransform('pos', 'y', this.value)">
+                        <span>Z</span><input type="number" step="0.1" value="${mesh.position.z.toFixed(2)}" oninput="updateSelectedTransform('pos', 'z', this.value)">
+                    </div>
+                </div>
+            `;
+
+            if (mesh.material) {
+                html += `
+                    <div class="property-group">
+                        <h4>PBR Material</h4>
+                        <div class="property-row">
+                            <label>Base Color</label>
+                            <input type="color" value="#${mesh.material.color.getHexString()}" oninput="updateSelectedMaterial('color', this.value)">
+                        </div>
+                        <div class="property-row">
+                            <label>Roughness</label>
+                            <input type="range" min="0" max="1" step="0.01" value="${mesh.material.roughness}" oninput="updateSelectedMaterial('roughness', this.value)">
+                        </div>
+                        <div class="property-row">
+                            <label>Metalness</label>
+                            <input type="range" min="0" max="1" step="0.01" value="${mesh.material.metalness}" oninput="updateSelectedMaterial('metalness', this.value)">
+                        </div>
+                        <div class="property-row">
+                            <label>EnvMap Intensity</label>
+                            <input type="range" min="0" max="5" step="0.1" value="${mesh.material.envMapIntensity || 1.0}" oninput="updateSelectedMaterial('envMapIntensity', this.value)">
+                        </div>
+                    </div>
+                `;
+            } else if (mesh.isPointLight) {
+                html += `
+                    <div class="property-group">
+                        <h4>Point Light Settings</h4>
+                        <div class="property-row">
+                            <label>Color</label>
+                            <input type="color" value="#${mesh.color.getHexString()}" oninput="updateSelectedLight('color', this.value)">
+                        </div>
+                        <div class="property-row">
+                            <label>Intensity</label>
+                            <input type="range" min="0" max="20" step="0.2" value="${mesh.intensity}" oninput="updateSelectedLight('intensity', this.value)">
+                        </div>
+                    </div>
+                `;
+            }
+            
+            container.innerHTML = html;
+        }
+
+        function updateSelectedTransform(type, axis, val) {
+            if (!selectedActor) return;
+            const value = parseFloat(val);
+            if (type === 'pos') selectedActor.mesh.position[axis] = value;
+            transformControls.update();
+        }
+
+        function updateSelectedMaterial(prop, val) {
+            if (!selectedActor || !selectedActor.mesh.material) return;
+            if (prop === 'color') selectedActor.mesh.material.color.set(val);
+            else selectedActor.mesh.material[prop] = parseFloat(val);
+        }
+
+        // Обновление света
+        function updateSelectedLight(prop, val) {
+            if (!selectedActor || !selectedActor.mesh.isPointLight) return;
+            if (prop === 'color') {
+                selectedActor.mesh.color.set(val);
+                selectedActor.mesh.children[0].material.color.set(val); 
+            } else {
+                selectedActor.mesh[prop] = parseFloat(val);
+            }
+        }
+
+        function setupPicking() {
+            const raycaster = new THREE.Raycaster();
+            const mouse = new THREE.Vector2();
+
+            viewport.addEventListener('pointerdown', (e) => {
+                if (transformControls.dragging) return;
+
+                const rect = renderer.domElement.getBoundingClientRect();
+                mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+                raycaster.setFromCamera(mouse, camera);
+                
+                const intersects = raycaster.intersectObjects(scene.children, true);
+
+                if (intersects.length > 0) {
+                    let hitObject = intersects[0].object;
+                    let targetActor = null;
+
+                    while (hitObject && hitObject !== scene) {
+                        if (hitObject.isPointLight) {
+                            targetActor = actors.find(a => a.id === hitObject.uuid);
+                            break;
+                        }
+                        const found = actors.find(a => a.id === hitObject.uuid);
+                        if (found) {
+                            targetActor = found;
+                            break;
+                        }
+                        if (hitObject.parent && hitObject.parent.isPointLight) {
+                            targetActor = actors.find(a => a.id === hitObject.parent.uuid);
+                            break;
+                        }
+                        hitObject = hitObject.parent;
+                    }
+
+                    if (targetActor) {
+                        selectActor(targetActor);
+                        return;
+                    }
+                }
+                
+                if(e.button === 0 && !transformControls.dragging) selectActor(null);
+            });
+        }
+
+        function setGizmoMode(mode) {
+            transformControls.setMode(mode);
+            document.querySelectorAll('#toolbar .btn').forEach(b => b.classList.remove('active'));
+            if (mode === 'translate') document.getElementById('btn-select').classList.add('active');
+            if (mode === 'rotate') document.getElementById('btn-rotate').classList.add('active');
+            if (mode === 'scale') document.getElementById('btn-scale').classList.add('active');
+        }
+
+        function toggleSimulation() {
+            isSimulating = !isSimulating;
+            const btn = document.getElementById('btn-play');
+            btn.innerText = isSimulating ? "Stop Simulation" : "Play Simulation";
+            btn.style.background = isSimulating ? "#2ea344" : "#a32a2a";
+        }
+
+        // Быстрые клавиши
+        function setupHotkeys() {
+            window.addEventListener('keydown', (e) => {
+                if (e.key.toLowerCase() === 'w') setGizmoMode('translate');
+                if (e.key.toLowerCase() === 'e') setGizmoMode('rotate');
+                if (e.key.toLowerCase() === 'r') setGizmoMode('scale');
+                if (e.key === 'Delete' && selectedActor) {
+                    // Освобождаем память от буфера рендеринга удаляемого актора
+                    if (selectedActor.mesh.userData.myRenderTarget) {
+                        selectedActor.mesh.userData.myRenderTarget.dispose();
+                    }
+                    scene.remove(selectedActor.mesh);
+                    actors = actors.filter(a => a.id !== selectedActor.id);
+                    selectActor(null);
+                }
+            });
+        }
+
+        // --- DRAG AND DROP (glTF) ---
+        function setupDragAndDrop() {
+            const dropZone = document.getElementById('drop-zone');
+            window.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.display = "flex"; });
+            window.addEventListener('dragleave', () => { dropZone.style.display = "none"; });
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.style.display = "none";
+                const files = e.dataTransfer.files;
+                if (files.length > 0 && (files[0].name.endsWith('.gltf') || files[0].name.endsWith('.glb'))) {
+                    loadModel(files[0]);
+                }
+            });
+        }
+
+        function loadModel(file) {
+            const reader = new FileReader();
+            reader.readAsArrayBuffer(file);
+            reader.onload = function (e) {
+                const loader = new THREE.GLTFLoader();
+                loader.parse(e.target.result, '', (gltf) => {
+                    const model = gltf.scene;
+                    model.name = file.name.replace(/\.[^/.]+$/, "");
+                    model.traverse((child) => {
+                        if (child.isMesh) {
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                            if (child.material) {
+                                // Каждому мешу внутри 3D-модели назначаем его индивидуальный буфер отражения (256)
+                                const personalTarget = createPersonalRenderTarget(256);
+                                child.material.envMap = personalTarget.texture; 
+                                child.material.envMapIntensity = 1.0;
+                                child.userData.myRenderTarget = personalTarget;
+                            }
+                        }
+                    });
+                    model.position.set(0, 6, 0);
+                    scene.add(model);
+                    const actor = registerActor(model, { isStatic: false });
+                    selectActor(actor);
+                });
+            };
+        }
+
+        // --- ЦИКЛ СИМУЛЯЦИИ И КИНЕМАТОГРАФИЧЕСКОГО РЕНДЕРА ---
+        function animate(timestamp) {
+            requestAnimationFrame(animate);
+
+            const dt = (timestamp - lastTimestamp) / 1000;
+            lastTimestamp = timestamp;
+
+            // 1. Физический шаг
+            updatePhysics(dt);
+
+            // 2. Контроллеры камеры
+            orbitControls.update();
+
+            // 3. ИСПРАВЛЕНИЕ: REAL-TIME MULTI-TARGET REFLECTION (ОБНОВЛЕНИЕ БЕЗ ОГРАНИЧЕНИЯ КАДРОВ)
+            // Вместо поочередного рендеринга 1 объекта раз в 3 кадра, мы обновляем ВСЕ объекты с картами отражений каждый кадр!
+            const reflectiveMeshes = [];
+            scene.traverse((child) => {
+                if (child.isMesh && child.userData.myRenderTarget) {
+                    reflectiveMeshes.push(child);
+                }
+            });
+
+            // Рендерим отражения для каждого объекта в реальном времени с защитой от обратных петель (Feedback Loop)
+            reflectiveMeshes.forEach((targetMesh) => {
+                const originalVisible = targetMesh.visible;
+                const gizmoVisible = transformControls.visible;
+                
+                targetMesh.visible = false;
+                transformControls.visible = false;
+
+                // Перемещаем камеру отражения в геометрический центр текущего объекта
+                targetMesh.getWorldPosition(reflectionProbe.position);
+
+                // Временный уход от Feedback Loop в WebGL
+                const feedbackMeshes = [];
+                scene.traverse((child) => {
+                    if (child.isMesh && child.material) {
+                        const materials = Array.isArray(child.material) ? child.material : [child.material];
+                        materials.forEach(mat => {
+                            if (mat.envMap === targetMesh.userData.myRenderTarget.texture) {
+                                feedbackMeshes.push({ material: mat, originalEnvMap: mat.envMap });
+                                mat.envMap = generatedEnvMap; 
+                            }
+                        });
+                    }
+                });
+
+                // Скрываем хелперы источников света
+                const lightHelpers = [];
+                scene.traverse((child) => {
+                    if (child.name === "LightHelperVisual") {
+                        lightHelpers.push(child);
+                        child.visible = false;
+                    }
+                });
+
+                // Рендерим в таргет объекта
+                reflectionProbe.renderTarget = targetMesh.userData.myRenderTarget;
+                reflectionProbe.update(renderer, scene);
+                
+                // Восстанавливаем оригинальные envMap текстуры
+                feedbackMeshes.forEach(item => {
+                    item.material.envMap = item.originalEnvMap;
+                });
+
+                // Возвращаем видимость объекта, гизмо и хелперов
+                targetMesh.visible = originalVisible;
+                transformControls.visible = gizmoVisible;
+                lightHelpers.forEach(helper => helper.visible = true);
+            });
+
+            // 4. Основной вывод на экран через Постобработку (HDR Bloom)
+            composer.render();
+        }
+
+        function onWindowResize() {
+            camera.aspect = viewport.clientWidth / viewport.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+            composer.setSize(viewport.clientWidth, viewport.clientHeight);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
